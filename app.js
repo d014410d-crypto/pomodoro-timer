@@ -3,6 +3,12 @@ const CIRCUMFERENCE = 2 * Math.PI * 90; // ~565.48
 const STATE = { IDLE: 'idle', RUNNING: 'running', PAUSED: 'paused' };
 const MODE = { WORK: 'work', SHORT_BREAK: 'short_break', LONG_BREAK: 'long_break' };
 
+const DEFAULT_MINUTES = {
+  [MODE.WORK]: 25,
+  [MODE.SHORT_BREAK]: 5,
+  [MODE.LONG_BREAK]: 15,
+};
+
 const modeLabels = {
   [MODE.WORK]: '专注工作中',
   [MODE.SHORT_BREAK]: '短休息',
@@ -27,9 +33,19 @@ const sessionDots = document.getElementById('session-dots').querySelectorAll('.d
 const completedCount = document.getElementById('completed-count');
 let audioCtx = null;
 
+async function initAudio() {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') await audioCtx.resume();
+  } catch (_) {
+    // Ignore audio errors (autoplay policy, unsupported, etc.)
+  }
+}
+
 function playAlarm() {
   try {
     if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
     const now = audioCtx.currentTime;
     [0, 0.15, 0.3].forEach((offset, i) => {
       const osc = audioCtx.createOscillator();
@@ -57,16 +73,33 @@ let currentMode = MODE.WORK;
 let timeLeft = 25 * 60; // seconds
 let totalDuration = 25 * 60;
 let intervalId = null;
+let endAtMs = null;
 let completedSessions = 0;
 let sessionsInCycle = 0;
 
 // ── Helpers ──
 
+function clampNumber(n, min, max) {
+  if (n < min) return min;
+  if (n > max) return max;
+  return n;
+}
+
+function getMinutesFromInput(input, fallbackMinutes) {
+  const raw = input.valueAsNumber;
+  const min = Number.isFinite(input.minAsNumber) ? input.minAsNumber : 1;
+  const max = Number.isFinite(input.maxAsNumber) ? input.maxAsNumber : 60;
+
+  if (!Number.isFinite(raw)) return clampNumber(fallbackMinutes, min, max);
+  return clampNumber(Math.round(raw), min, max);
+}
+
 function getDuration(mode) {
   switch (mode) {
-    case MODE.WORK: return parseInt(workInput.value, 10) * 60;
-    case MODE.SHORT_BREAK: return parseInt(shortBreakInput.value, 10) * 60;
-    case MODE.LONG_BREAK: return parseInt(longBreakInput.value, 10) * 60;
+    case MODE.WORK: return getMinutesFromInput(workInput, DEFAULT_MINUTES[MODE.WORK]) * 60;
+    case MODE.SHORT_BREAK: return getMinutesFromInput(shortBreakInput, DEFAULT_MINUTES[MODE.SHORT_BREAK]) * 60;
+    case MODE.LONG_BREAK: return getMinutesFromInput(longBreakInput, DEFAULT_MINUTES[MODE.LONG_BREAK]) * 60;
+    default: return DEFAULT_MINUTES[MODE.WORK] * 60;
   }
 }
 
@@ -139,26 +172,29 @@ function startTimer() {
   }
 
   timerState = STATE.RUNNING;
+  initAudio(); // unlock/resume audio in a user gesture
   refreshAll();
 
-  intervalId = setInterval(() => {
-    timeLeft--;
+  endAtMs = Date.now() + timeLeft * 1000;
+  let lastShown = timeLeft;
 
-    if (timeLeft <= 0) {
-      timeLeft = 0;
+  intervalId = setInterval(() => {
+    const remaining = Math.max(0, Math.ceil((endAtMs - Date.now()) / 1000));
+    if (remaining !== lastShown) {
+      timeLeft = remaining;
+      lastShown = remaining;
       updateDisplay();
-      onTimerEnd();
-      return;
     }
 
-    updateDisplay();
-  }, 1000);
+    if (remaining <= 0) onTimerEnd();
+  }, 250);
 }
 
 function pauseTimer() {
   if (timerState !== STATE.RUNNING) return;
   clearInterval(intervalId);
   intervalId = null;
+  endAtMs = null;
   timerState = STATE.PAUSED;
   refreshAll();
 }
@@ -167,6 +203,7 @@ function resetTimer() {
   clearInterval(intervalId);
   intervalId = null;
   timerState = STATE.IDLE;
+  endAtMs = null;
   totalDuration = getDuration(currentMode);
   timeLeft = totalDuration;
   refreshAll();
@@ -175,6 +212,7 @@ function resetTimer() {
 function onTimerEnd() {
   clearInterval(intervalId);
   intervalId = null;
+  endAtMs = null;
   timerState = STATE.IDLE;
 
   playAlarm();
