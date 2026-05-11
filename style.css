@@ -73,8 +73,14 @@ body {
   stroke-linecap: round;
   stroke-dasharray: 565.48;
   stroke-dashoffset: 0;
-  transition: stroke-dashoffset 0.3s linear, stroke 0.3s ease;
+  /* JS drives `stroke-dashoffset` per frame via rAF, so no transition here.
+     `stroke` (color) still transitions smoothly when the mode changes. */
+  transition: stroke 0.3s ease;
 }
+
+.progress-ring-fill[data-mode="work"] { stroke: var(--color-work); }
+.progress-ring-fill[data-mode="short_break"] { stroke: var(--color-short-break); }
+.progress-ring-fill[data-mode="long_break"] { stroke: var(--color-long-break); }
 
 .timer-display {
   position: absolute;
@@ -130,6 +136,11 @@ body {
 .btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
 }
 
 .btn-primary {
@@ -233,8 +244,10 @@ body {
   transition: border var(--transition);
 }
 
-.duration-item input:focus {
+.duration-item input:focus-visible {
   border-color: var(--color-primary);
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
 }
 
 /* Hide number input spinners */
@@ -245,4 +258,13 @@ body {
 }
 .duration-item input[type='number'] {
   -moz-appearance: textfield;
+}
+
+/* Respect users who prefer less motion */
+@media (prefers-reduced-motion: reduce) {
+  .progress-ring-fill,
+  .dot,
+  .btn {
+    transition: none;
+  }
 }
